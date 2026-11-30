@@ -119,30 +119,43 @@ def load_seed(folder):
 
 
 def load_live(now):
+    cutoff = now.date()
+    if now.time() < dt.time(15, 10):
+        cutoff -= dt.timedelta(days=1)
     tasks = {}
     for code in ASSETS:
         symbol = ("sz" if code.startswith("15") else "sh") + code
         tasks[(code, "sina")] = f"https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol={symbol}&scale=240&ma=no&datalen=8000"
         tasks[(code, "events")] = f"https://fundf10.eastmoney.com/fhsp_{code}.html"
-    tasks[("all", "tencent")] = "https://qt.gtimg.cn/q=sh512890,sz159915,sh511260"
+        tasks[(code, "tencent")] = (f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+                                     f"?param={symbol},day,,{cutoff.isoformat()},640,")
     fetched = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
         futures = {pool.submit(fetch, url): key for key, url in tasks.items()}
         for future in concurrent.futures.as_completed(futures):
             fetched[futures[future]] = future.result()
-    quotes = quote_map(fetched[("all", "tencent")][0])
-    days = {q["time"][:8] for c, q in quotes.items() if c in ASSETS}
-    if len(days) != 1:
-        raise ValueError("腾讯报价日期不同步")
-    day = dt.datetime.strptime(days.pop(), "%Y%m%d").date().isoformat()
-    if day > now.date().isoformat():
-        raise ValueError("报价日期在未来")
-    assets, sources = {}, []
+    assets, quotes, sources = {}, {}, []
     for code in ASSETS:
+        symbol = ("sz" if code.startswith("15") else "sh") + code
         rows = json.loads(fetched[(code, "sina")][0])
         parser = Tables()
         parser.feed(fetched[(code, "events")][0].decode("utf-8", errors="replace"))
-        assets[code] = asset_payload(rows, parser.tables, code, day)
+        asset = asset_payload(rows, parser.tables, code, cutoff.isoformat())
+        packet = json.loads(fetched[(code, "tencent")][0])["data"][symbol]
+        bars = [r for r in packet["day"] if r[0] <= cutoff.isoformat() and float(r[5]) > 0]
+        day = asset["dates"][-1]
+        if len(bars) < 2 or [r[0] for r in bars[-2:]] != asset["dates"][-2:]:
+            raise ValueError(f"{code} 新浪和腾讯最近两个交易日不同步")
+        if day == now.date().isoformat():
+            stamp = packet["qt"][symbol][30]
+            if stamp[:8] != day.replace("-", "") or stamp[8:] < "150000":
+                raise ValueError(f"{code} 尚无盘后报价时间")
+        quotes[code] = {"date": day, "close": float(bars[-1][2]), "previousClose": float(bars[-2][2])}
+        assets[code] = asset
+    days = {q["date"] for q in quotes.values()}
+    if len(days) != 1:
+        raise ValueError("三只ETF最近收盘日不同步")
+    day = days.pop()
     for (code, kind), (_, meta) in fetched.items():
         sources.append({"code": code, "provider": kind, **meta})
     return day, assets, quotes, sources
@@ -151,7 +164,8 @@ def load_live(now):
 def make_payload(day, assets, quotes, sources):
     for code in ASSETS:
         asset, quote = assets[code], quotes[code]
-        if asset["dates"][-1] != day or quote["time"][:8] != day.replace("-", "") or quote["time"][8:] < "150000":
+        if asset["dates"][-1] != day or quote.get("date", day) != day or (
+                "time" in quote and (quote["time"][:8] != day.replace("-", "") or quote["time"][8:] < "150000")):
             raise ValueError(f"{code} 缺少当日确认收盘")
         if abs(asset["close"][-1] - quote["close"]) > 1e-9 or abs(asset["close"][-2] - quote["previousClose"]) > 1e-9:
             raise ValueError(f"{code} 新浪与腾讯报价不一致")
@@ -166,18 +180,12 @@ def main():
     parser.add_argument("--seed-dir", type=Path)
     args = parser.parse_args()
     now = dt.datetime.now(TZ)
-    if not args.seed_dir and (now.weekday() >= 5 or now.hour < 15 or now.hour == 15 and now.minute < 10):
-        print("非盘后更新时间，保留已验证快照")
-        return
     day, assets, quotes, sources = load_seed(args.seed_dir) if args.seed_dir else load_live(now)
     payload = make_payload(day, assets, quotes, sources)
     if DEST.exists():
         previous = json.loads(DEST.read_text(encoding="utf-8"))
         if day < previous["quoteDate"]:
             raise ValueError("数据源倒退；保留原快照")
-        if not args.seed_dir and day < now.date().isoformat():
-            print(f"无新增确认交易日（可能休市或数据延迟），保留 {previous['quoteDate']}；不冒充今日信号")
-            return
         # Historical revisions must be explained by a reviewed action, not silently accepted.
         for code in ASSETS:
             old = previous["assets"][code]
@@ -185,6 +193,9 @@ def main():
             for date, price in zip(assets[code]["dates"], assets[code]["close"]):
                 if date in prior and abs(prior[date] - price) > 1e-9:
                     raise ValueError(f"{code} 历史报价被改写：{date}；需要人工核实")
+        if day == previous["quoteDate"] and assets == previous["assets"]:
+            print(f"No newer completed A-share session. Snapshot: {day}")
+            return
     DEST.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:

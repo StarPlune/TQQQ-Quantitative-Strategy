@@ -745,6 +745,7 @@ function runEngine(overrideDay) {
   };
 }
 
+let usSnapshotSource = "内置历史快照";
 function renderCockpit(res) {
   const L = res.latest;
   document.getElementById("dataRangeLabel").textContent = DATA.dates[0] + " 至 " + DATA.dates[DATA.dates.length - 1];
@@ -754,7 +755,7 @@ function renderCockpit(res) {
   const hero = document.getElementById("targetAssetHero");
   const reasonEl = document.getElementById("signalReasonHero");
   document.getElementById("signalDateTag").textContent = L.isSim ? "试算日期：模拟明日收盘" : "最新收盘日：" + L.date;
-  document.getElementById("signalModeTag").textContent = L.isSim ? "What-If 尾盘试算模式" : "真实收盘数据";
+  document.getElementById("signalModeTag").textContent = L.isSim ? "What-If 尾盘试算模式" : usSnapshotSource;
 
   banner.className = "rounded-xl border p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ";
   if (L.asset === "TQQQ") {
@@ -1145,7 +1146,7 @@ document.getElementById("btnSimReset").addEventListener("click", () => {
   STATE.simOverride = null;
   initSimInputs();
   refreshAll();
-  showToast("已恢复 2026-11-25 真实收盘数据");
+  showToast("已恢复 " + DATA.dates.at(-1) + " 真实收盘数据");
 });
 
 // CSV Append
@@ -1221,6 +1222,7 @@ async function loadLiveJson() {
       DATA.tqqq = live.tqqq.slice();
       DATA.tqqqLive = live.tqqqLive.slice();
       if (live.tbillAnnual) DATA.tbillAnnual = Object.assign({}, DATA.tbillAnnual, live.tbillAnnual);
+      usSnapshotSource = "已发布收盘行情";
       initSimInputs();
       refreshAll();
       if (STATE.market === "us") showToast("已同步最新美股行情（" + DATA.dates[DATA.dates.length - 1] + "）");

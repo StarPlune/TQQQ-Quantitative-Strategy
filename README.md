@@ -16,7 +16,7 @@
 
 `docs/data/cn_market_data.json` 保存原始场内价格、分红拆分事件、公开来源与哈希。新浪日线须与腾讯当日收盘及昨收一致；东方财富用于分红拆分。未同步、未收盘或校验失败时，不覆盖上一份快照。没有当日行情时保持真实截止日期。
 
-`.github/workflows/cn-daily-update.yml` 于工作日北京时间16:35尝试更新，可手动运行 **A-share ETF close update**。GitHub定时任务可能延迟；休市或无新确认行情时保留原日期。Pages继续使用main分支的`/docs`目录。
+工作流 **ETF closing prices** 在北京时间工作日16:35尝试更新A股，在美东交易日收盘后（UTC 21:37）尝试更新美股。任务延迟到次日或周末时，仍会补取最近已完成的日线。手动运行可选择 `cn` 或 `us`。每次更新成功后 **Publish quant workstation** 将 main 的 `docs/` 部署到 Pages，页面打开或刷新时载入数据。
 
 ```sh
 node --test tests/cn-strategy.test.cjs
@@ -35,15 +35,15 @@ python -m http.server 8765 --directory docs
 - `docs/js/cn-strategy.js`：A股共享纯计算引擎（网页、校验及测试使用同一规则）
 - `docs/js/cn-dashboard.js`、`docs/css/cn-dashboard.css`：A股图形化模块
 - `scripts/update_cn_data.py`：A股盘后公开行情更新与原子发布
-- `.github/workflows/cn-daily-update.yml`：A股定时更新工作流；原有美股`update_data.py`可单独运行，仓库初始未包含README旧版提到的美股工作流
+- `.github/workflows/cn-daily-update.yml`：A股定时更新工作流；美股定时任务运行仅使用标准库的 `scripts/update_us_close.py`，独立的 `.github/workflows/pages.yml` 负责发布
 
 ## 5 分钟上线步骤
 
 1. **新建 GitHub 仓库**：登录 GitHub 创建一个新仓库（Public 可免费直接用 GitHub Pages）。
 2. **上传全部文件**：解压本压缩包，将所有文件（含 `.github/` 隐藏目录）推送或上传到仓库根目录。
-3. **开启 GitHub Pages**：进入仓库 `Settings -> Pages`，Source 选择 `Deploy from a branch`，Branch 选 `main` 且目录选 `/docs`，保存后等待 1 分钟即可获得你的专属网址。
+3. **开启 GitHub Pages**：进入仓库 `Settings -> Pages`，Source 选择 `GitHub Actions`，保存后等待 1 分钟即可获得你的专属网址。
 4. **开启定时任务写入权限**：进入 `Settings -> Actions -> General`，在 `Workflow permissions` 下勾选 `Read and write permissions` 并保存。
-5. **手动测试A股更新**：进入仓库 `Actions` 标签页，点击 `A-share ETF close update` -> `Run workflow`，运行成功后A股网页同步已确认收盘行情。
+5. **手动测试A股更新**：进入仓库 `Actions` 标签页，点击 `ETF closing prices` -> `Run workflow`，选择市场运行，随后查看发布工作流的部署状态。
 
 ## 可选：开启手机每日信号推送
 

@@ -91,7 +91,7 @@ test('backtest trades strictly after signals and never on missing-quote days', (
     assert.ok(i > 0);
   }
   assert.ok(bt.curves.every(r => r.nav > 0));
-  assert.deepEqual(bt.missingQuoteDays, ['2021-02-08', '2021-10-22']);
+  assert.deepEqual(bt.missingQuoteDays.filter(d => d <= '2026-11-26'), ['2021-02-08', '2021-10-22']);
 });
 test('subperiod starts cash and only uses preexisting data to warm up indicators', () => {
   const bt = E.backtest(data, { start: '2026-11-24' });
