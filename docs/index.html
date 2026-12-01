@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>个人量化交易工作台 · 美股轮动 / A股双择时</title>
 <link rel="stylesheet" href="./css/cn-dashboard.css">
+<script src="./js/market-snapshot.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -1213,22 +1214,22 @@ function fallbackCopy(text) {
 // Auto-load latest JSON published by GitHub Actions (falls back to embedded RAW if opened offline)
 async function loadLiveJson() {
   try {
-    const resp = await fetch("./data/market_data.json?t=" + Date.now(), { cache: "no-store" });
-    if (!resp.ok) return;
-    const live = await resp.json();
-    if (live && Array.isArray(live.dates) && live.dates.length >= DATA.dates.length) {
+    const snapshot = await latestMarketSnapshot('market_data.json', validateUsSnapshot, d => d.dates.at(-1));
+    const live = snapshot.data;
+    if (live.dates.at(-1) >= DATA.dates.at(-1) && live.dates.length >= DATA.dates.length) {
       DATA.dates = live.dates.slice();
       DATA.qqq = live.qqq.slice();
       DATA.tqqq = live.tqqq.slice();
       DATA.tqqqLive = live.tqqqLive.slice();
       if (live.tbillAnnual) DATA.tbillAnnual = Object.assign({}, DATA.tbillAnnual, live.tbillAnnual);
-      usSnapshotSource = "已发布收盘行情";
+      usSnapshotSource = snapshot.label + " · " + snapshot.date;
       initSimInputs();
       refreshAll();
-      if (STATE.market === "us") showToast("已同步最新美股行情（" + DATA.dates[DATA.dates.length - 1] + "）");
+      if (STATE.market === "us") showToast("美股收盘行情截至（" + DATA.dates[DATA.dates.length - 1] + "）");
     }
   } catch (e) {
-    // Offline or local file:// mode: quietly keep embedded baseline data
+    usSnapshotSource = "行情未同步 · 显示内置历史快照";
+    if (lastResult) renderCockpit(lastResult);
   }
 }
 

@@ -137,11 +137,11 @@
   });
   async function load() {
     try {
-      const response = await fetch('./data/cn_market_data.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!response.ok) throw new Error('A股行情文件加载失败，请稍后重试');
-      data = await response.json(); result = CNStrategy.evaluate(data);
+      const snapshot = await latestMarketSnapshot('cn_market_data.json', CNStrategy.validate, d => d.quoteDate);
+      data = snapshot.data;
+      result = CNStrategy.evaluate(data);
       $('cnBtStart').max = data.quoteDate;
-      $('cnSourceMeta').textContent = `行情截止：${data.quoteDate}；快照生成：${new Date(data.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}（北京时间）。原始来源地址与校验哈希随公开快照保存。`;
+      $('cnSourceMeta').textContent = `${snapshot.label} · 行情截止：${data.quoteDate}；快照生成：${new Date(data.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}（北京时间）。原始来源地址与校验哈希随公开快照保存。`;
       renderSignal(); renderLogs(); $('cnLoading').classList.add('cn-hidden'); $('cnContent').classList.remove('cn-hidden');
       if (panel === 'backtest' && !root.classList.contains('hidden')) runBacktest();
     } catch (e) { $('cnLoading').classList.add('cn-hidden'); $('cnDataDate').textContent = '行情待核实'; $('cnError').textContent = e.message + '。不生成确定买卖结论。'; $('cnError').classList.remove('cn-hidden'); }
