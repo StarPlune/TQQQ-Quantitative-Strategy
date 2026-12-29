@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Deploy Bark notification test [bark-check]')
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Check Bark delivery with sanitized HTTP diagnostics')
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
