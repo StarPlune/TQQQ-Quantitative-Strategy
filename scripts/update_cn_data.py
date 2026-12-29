@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 
@@ -118,6 +119,36 @@ def load_seed(folder):
     return day, assets, quotes, sources
 
 
+def fetch_checked(code, kind, url):
+    """Retry transport or empty provider responses, never price mismatches."""
+    variants = [url, url, url]
+    if kind == "sina":
+        variants[1] = url.replace("datalen=8000", "datalen=5000")
+    elif kind == "tencent":
+        variants[1] = url.replace(",640,", ",60,")
+        variants[2] = url.replace(",640,", ",20,")
+    for attempt, endpoint in enumerate(variants):
+        try:
+            raw, meta = fetch(endpoint)
+            if kind == "events":
+                parser = Tables()
+                parser.feed(raw.decode("utf8", errors="replace"))
+                actions(parser.tables)
+            else:
+                payload = json.loads(raw)
+                if kind == "tencent":
+                    symbol = ("sz" if code.startswith("15") else "sh") + code
+                    payload = payload["data"][symbol]["day"]
+                if not isinstance(payload, list) or len(payload) < 2:
+                    raise ValueError("日线返回为空")
+            return raw, meta
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            print(f"{code} {kind} attempt {attempt+1}: {type(exc).__name__}", flush=True)
+            if attempt == 2:
+                raise ValueError(f"{code} {kind} 数据源不可用") from None
+            time.sleep(2 * (attempt+1))
+
+
 def load_live(now):
     cutoff = now.date()
     if now.time() < dt.time(15, 10):
@@ -131,7 +162,7 @@ def load_live(now):
                                      f"?param={symbol},day,,{cutoff.isoformat()},640,")
     fetched = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
-        futures = {pool.submit(fetch, url): key for key, url in tasks.items()}
+        futures = {pool.submit(fetch_checked, *key, url): key for key, url in tasks.items()}
         for future in concurrent.futures.as_completed(futures):
             fetched[futures[future]] = future.result()
     assets, quotes, sources = {}, {}, []
@@ -189,6 +220,8 @@ def main():
         # Historical revisions must be explained by a reviewed action, not silently accepted.
         for code in ASSETS:
             old = previous["assets"][code]
+            if assets[code]["dates"][:len(old["dates"])] != old["dates"]:
+                raise ValueError(f"{code} 历史交易日缺失或发生变化，保留已验证快照")
             prior = dict(zip(old["dates"], old["close"]))
             for date, price in zip(assets[code]["dates"], assets[code]["close"]):
                 if date in prior and abs(prior[date] - price) > 1e-9:

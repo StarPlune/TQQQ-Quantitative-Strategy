@@ -63,7 +63,7 @@ def scheduled_day(market, now):
 
 def get(url, referer="https://finance.sina.com.cn/"):
     req = Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": referer})
-    with urlopen(req, timeout=6) as r:
+    with urlopen(req, timeout=10) as r:
         return r.read()
 
 
@@ -98,8 +98,8 @@ def cn_backup(code, day):
 def cn_quotes(code, day):
     try:
         return cn_live(code, day)
-    except OSError:
-        print("Network unavailable, checking dated backup:",code,flush=True)
+    except (OSError, json.JSONDecodeError) as exc:
+        print("Checking dated backup:",code,type(exc).__name__,flush=True)
         return cn_backup(code,day)
 
 

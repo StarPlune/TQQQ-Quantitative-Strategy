@@ -6,6 +6,7 @@ from unittest.mock import patch
 import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+import update_cn_data as cn
 import etf_alert as a
 import bark_send as b
 
@@ -122,3 +123,19 @@ class Alerts(unittest.TestCase):
             if result:
                 kind = "error" if expected=="no" else "signal"
                 receipts.add(f"bark-cn-2026-12-29-{kind}")
+
+    def test_empty_quote_response_recovers(self):
+        rows = b'{"data":{"sh512890":{"day":[["d1"],["d2"]]}}}'
+        with patch.object(cn,"fetch",side_effect=[(b"",{}),(rows,{"ok":True})]) as fetch, patch.object(cn.time,"sleep"):
+            self.assertEqual(cn.fetch_checked("512890","tencent","day,,end,640,")[0],rows)
+            self.assertEqual(fetch.call_args.args[0],"day,,end,60,")
+        with patch.object(cn,"fetch",return_value=(b"null",{})),patch.object(cn.time,"sleep"):
+            with self.assertRaises(ValueError):
+                cn.fetch_checked("512890","sina","url")
+
+    def test_empty_json_uses_only_verified_backup(self):
+        with patch.object(a,"cn_live",side_effect=json.JSONDecodeError("empty","",0)):
+            with patch.object(a,"cn_backup",return_value="checked") as backup:
+                day = date(2026,12,29)
+                self.assertEqual(a.cn_quotes("512890",day),"checked")
+                backup.assert_called_once_with("512890",day)
