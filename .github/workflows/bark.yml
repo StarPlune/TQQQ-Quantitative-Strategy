@@ -44,6 +44,13 @@ jobs:
       - name: Preview both markets without delivery
         if: github.event_name == 'push' || inputs.mode == 'preview'
         run: python3 scripts/etf_alert.py preview
+      - name: Verify receipt access without sending a market signal
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd scripts
+          python3 -c 'import etf_alert as a; a.receipt_exists("bark-us-2026-12-28-signal"); print("Receipt access verified")'
       - name: Check trading day and previous receipts
         if: github.event_name == 'schedule'
         id: gate
@@ -69,6 +76,11 @@ jobs:
           path: receipt.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Verify Bark JSON delivery once during deployment
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Verify Bark JSON delivery on deployment' && github.run_attempt == 1
+        env:
+          BARK_KEY: ${{ secrets.BARK_KEY }}
+        run: python3 -I scripts/bark_send.py test
       - name: Mark unverified prices as failed
         if: steps.signal.outputs.kind == 'error'
         run: exit 1
