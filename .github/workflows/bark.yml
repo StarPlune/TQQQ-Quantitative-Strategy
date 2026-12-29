@@ -1,23 +1,74 @@
 name: ETF Bark alerts
 on:
+  schedule:
+    - cron: '30 8 * * 1-5'
+    - cron: '15 9 * * 1-5'
+    - cron: '0 0 * * 2-6'
+    - cron: '45 0 * * 2-6'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'test sends one sample; preview checks both markets without pushing'
+        type: choice
+        options: [test, preview]
+        default: test
   push:
     branches: [main]
-    paths: ['.github/workflows/bark.yml']
+    paths: ['.github/workflows/bark.yml', 'scripts/bark_send.py', 'scripts/etf_alert.py', 'tests/test_alerts.py']
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: etf-bark-delivery
+  cancel-in-progress: false
 
 jobs:
-  test:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Check Bark delivery with sanitized HTTP diagnostics')
+  notify:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 10
     runs-on: ubuntu-latest
-    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Send one Bark test and verify HTTP and application status
+      - name: Send one test and verify Bark receipt
+        if: inputs.mode == 'test'
         env:
           BARK_KEY: ${{ secrets.BARK_KEY }}
         run: python3 -I scripts/bark_send.py test
+      - name: Test trading rules and delivery controls
+        if: inputs.mode != 'test'
+        run: python3 -m unittest discover -s tests -p test_alerts.py -v
+      - name: Preview both markets without delivery
+        if: github.event_name == 'push' || inputs.mode == 'preview'
+        run: python3 scripts/etf_alert.py preview
+      - name: Check trading day and previous receipts
+        if: github.event_name == 'schedule'
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MARKET: ${{ (github.event.schedule == '30 8 * * 1-5' || github.event.schedule == '15 9 * * 1-5') && 'cn' || 'us' }}
+        run: python3 scripts/etf_alert.py gate
+      - name: Calculate verified signals
+        if: steps.gate.outputs.day
+        id: signal
+        run: python3 scripts/etf_alert.py report "${{ steps.gate.outputs.market }}" "${{ steps.gate.outputs.day }}"
+      - name: Send one notification
+        if: steps.signal.outputs.kind == 'signal' || (steps.signal.outputs.kind == 'error' && steps.gate.outputs.warned != 'yes')
+        id: delivery
+        env:
+          BARK_KEY: ${{ secrets.BARK_KEY }}
+        run: python3 -I scripts/bark_send.py alert.json
+      - name: Record accepted delivery (date only)
+        if: steps.delivery.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bark-${{ steps.gate.outputs.market }}-${{ steps.gate.outputs.day }}-${{ steps.signal.outputs.kind }}
+          path: receipt.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Mark unverified prices as failed
+        if: steps.signal.outputs.kind == 'error'
+        run: exit 1

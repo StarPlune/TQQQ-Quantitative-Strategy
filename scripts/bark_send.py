@@ -20,6 +20,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def rejection(data):
     # Never echo free-form server errors. They can include device identifiers.
     detail = str(data).lower()
+    if "device key is empty" in detail:
+        return "device key not parsed"
+    if "failed to get device token" in detail:
+        return "device token lookup failed"
     if "not found" in detail or "not exist" in detail or "not registered" in detail:
         return "device not registered"
     if "device" in detail or "key" in detail or "token" in detail:
@@ -38,7 +42,7 @@ def deliver(payload):
     fields = {k: payload[k] for k in ("title", "body", "level", "group")}
     body = json.dumps(dict(fields, device_key=key, url=URL), ensure_ascii=False).encode()
     req = urllib.request.Request("https://api.day.app/push", data=body,
-                                 headers={"Content-Type": "application/json; charset=utf-8",
+                                 headers={"Content-Type": "application/json",
                                           "User-Agent": "ETF-Bark-Notifier/1.0", "Accept": "application/json"})
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as res:
