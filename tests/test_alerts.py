@@ -52,6 +52,14 @@ class Alerts(unittest.TestCase):
         data["159915"][0]["2026-12-28"]=a.D("2.55")
         self.assertEqual(a.cn_report(date(2026,12,28),data)["level"],"timeSensitive")
 
+    def test_backup_date(self):
+        with self.assertRaises(ValueError):
+            a.cn_backup("512890",date(2026,12,23))
+        with patch.object(a,"cn_live",side_effect=ValueError("conflict")),patch.object(a,"cn_backup") as backup:
+            with self.assertRaises(ValueError):
+                a.cn_quotes("512890",date(2026,12,28))
+            backup.assert_not_called()
+
     def test_stale_data(self):
         with patch.object(a,"report",side_effect=ValueError),patch.object(a.timer,"sleep"):
             kind, msg = a.prepare("us",date(2026,12,28))

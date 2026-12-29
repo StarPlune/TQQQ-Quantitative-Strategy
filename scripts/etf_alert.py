@@ -63,7 +63,7 @@ def scheduled_day(market, now):
 
 def get(url, referer="https://finance.sina.com.cn/"):
     req = Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": referer})
-    with urlopen(req, timeout=15) as r:
+    with urlopen(req, timeout=6) as r:
         return r.read()
 
 
@@ -73,7 +73,37 @@ def price(v):
     return p
 
 
+def cn_backup(code, day):
+    end = day.isoformat()
+    if code == "518880":
+        # Gold needs only a closing quote. Match two dated feeds.
+        row = get("https://hq.sinajs.cn/list=sh518880").decode("gbk").split('"')[1].split(",")
+        value = quote_map(get("https://qt.gtimg.cn/q=sh518880", "https://gu.qq.com/"))[code]
+        stamp = value["time"]
+        check(row[30] == end and row[31] >= "15:00:00" and stamp[:8] == day.strftime("%Y%m%d")
+              and stamp[8:] >= "150000" and price(row[3]) == price(value["close"]), "黄金收盘待核实")
+        return {end:D(row[3])}, None
+    data = json.loads((ROOT/"docs/data/cn_market_data.json").read_bytes())
+    check(data["quoteDate"] == end and data["confirmedClose"] is True and
+          data["quality"]["closeCrossCheck"] == "sina_tencent_matched_all_three" and
+          data["quality"]["corporateActions"] == "eastmoney_fhsp", "工作台快照日期或来源不符")
+    asset = data["assets"][code]
+    quotes = {k:D(str(price(v))) for k,v in zip(asset["dates"],asset["close"],strict=True)
+              if k >= "2026-06-01"}
+    needed = sessions("cn",CN_START,day)
+    check(sorted(quotes)[-len(needed):] == needed, "快照日线不连续")
+    return quotes, asset["actions"]
+
+
 def cn_quotes(code, day):
+    try:
+        return cn_live(code, day)
+    except OSError:
+        print("Network unavailable, checking dated backup:",code,flush=True)
+        return cn_backup(code,day)
+
+
+def cn_live(code, day):
     symbol = ("sz" if code == "159915" else "sh") + code
     end = day.isoformat()
     base = "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData"
@@ -323,8 +353,9 @@ def preview(now):
         while not session(market,day):
             day -= timedelta(days=1)
         try:
-            data = report(market,day)
-            print("validated",market,day,data["body"])
+            kind, data = prepare(market,day)
+            check(kind == "signal","无法验证收盘")
+            print("validated",market,day,data["body"],flush=True)
         except Exception as exc:
             print("preview failed",market,type(exc).__name__,str(exc)[:90])
             failed.append(market)
@@ -343,6 +374,11 @@ if __name__ == "__main__":
         market, day = sys.argv[2], date.fromisoformat(sys.argv[3])
         check(scheduled_day(market, now) == day, "日期变化")
         kind, payload = prepare(market,day)
+        if "GITHUB_STEP_SUMMARY" in os.environ:
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
+                print(f"### {payload['title']} · {day}\n", file=summary)
+                print(payload["body"].replace("\n","  \n"),file=summary)
+                print("\n以上为模型计算结果，推送状态请查看发送步骤。", file=summary)
         Path("alert.json").write_text(json.dumps(payload,ensure_ascii=False),encoding="utf8")
         Path("receipt.txt").write_text(day.isoformat(),encoding="utf8")
         output({"kind":kind})
