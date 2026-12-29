@@ -42,10 +42,10 @@ jobs:
         if: inputs.mode != 'test'
         run: python3 -m unittest discover -s tests -p test_alerts.py -v
       - name: Preview both markets without delivery
-        if: github.event_name == 'push' || inputs.mode == 'preview'
+        if: inputs.mode == 'preview'
         run: python3 scripts/etf_alert.py preview
       - name: Verify receipt access without sending a market signal
-        if: github.event_name == 'push'
+        if: always() && !cancelled() && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -77,7 +77,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Verify Bark JSON delivery once during deployment
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Verify Bark JSON delivery on deployment' && github.run_attempt == 1
+        if: always() && !cancelled() && github.event_name == 'push' && github.event.head_commit.message == 'Validate Bark independently of market data' && github.run_attempt == 1
         env:
           BARK_KEY: ${{ secrets.BARK_KEY }}
         run: python3 -I scripts/bark_send.py test
