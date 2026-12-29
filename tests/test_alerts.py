@@ -71,3 +71,54 @@ class Alerts(unittest.TestCase):
         with patch.dict(b.os.environ,{"BARK_KEY":"https://example.org/placeholder"}):
             with self.assertRaises(SystemExit):
                 b.deliver(b.TEST)
+
+    def test_beijing_windows_and_cross_day(self):
+        def when(h, m, d=29):
+            return datetime(2026, 12, d, h, m, tzinfo=a.BJ).astimezone(a.UTC)
+        never = lambda _: self.fail("unexpected receipt lookup")
+        for h, m in [(0, 0), (7, 59)]:
+            self.assertFalse(a.check_delivery(when(h, m), "auto", never))
+        for h, m in [(8, 0), (16, 29)]:
+            self.assertEqual(a.check_delivery(when(h, m), "auto", lambda _: False)["day"], "2026-12-28")
+            self.assertFalse(a.check_delivery(when(h, m), "cn", never))
+        for h, m in [(16, 30), (23, 59)]:
+            self.assertEqual(a.check_delivery(when(h, m), "auto", lambda _: False)["day"], "2026-12-29")
+            self.assertFalse(a.check_delivery(when(h, m), "us", never))
+        self.assertFalse(a.check_delivery(when(8, 15, 26), "auto", never))
+        self.assertFalse(a.check_delivery(when(17, 15, 27), "auto", never))
+
+    def test_workflow_schedule(self):
+        import re
+        wf = (a.ROOT/".github/workflows/bark.yml").read_text(encoding="utf8")
+        ticks = {"1-5": [], "2-6": []}
+        for mins, hrs, days in re.findall(r"- cron: '([\d,]+) ([\d,]+) \* \* ([\d-]+)'", wf):
+            for h in hrs.split(","):
+                for m in mins.split(","):
+                    ticks[days].append(f"{int(h)+8:02}:{int(m):02}")
+        self.assertEqual(sorted(ticks["1-5"]), "16:30 16:45 17:15 17:45 18:15 19:15".split())
+        self.assertEqual(sorted(ticks["2-6"]), "08:00 08:15 08:45 09:15 10:15 11:15".split())
+        upstream = (a.ROOT/".github/workflows/cn-daily-update.yml").read_text(encoding="utf8")
+        self.assertIn("workflows: ['"+upstream.splitlines()[0].split(": ",1)[1]+"']", wf)
+
+    def test_receipt_lookup_retries_and_fails_closed(self):
+        import io, os
+        name = "bark-cn-2026-12-29-signal"
+        response = {"total_count": 1, "artifacts":[{"name":name, "expired": False}]}
+        with patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", GH_TOKEN="fake"), patch.object(a.timer,"sleep"):
+            with patch.object(a,"urlopen",side_effect=[TimeoutError, io.BytesIO(json.dumps(response).encode())]):
+                self.assertTrue(a.receipt_exists(name))
+            for error in [OSError, lambda *args,**kwargs:io.BytesIO(b'{"total_count":1,"artifacts":[]}')]:
+                with patch.object(a,"urlopen",side_effect=error) as fetch:
+                    with self.assertRaises(RuntimeError):
+                        a.receipt_exists(name)
+                    self.assertEqual(fetch.call_count, 3)
+
+    def test_recovery_uses_distinct_receipts(self):
+        receipts = set()
+        for h,m,expected in [(16,30,"no"),(16,45,"yes"),(17,15,None),(19,15,None)]:
+            now = datetime(2026,12,29,h,m,tzinfo=a.BJ)
+            result = a.check_delivery(now,"auto",receipts.__contains__)
+            self.assertEqual(result.get("warned"),expected)
+            if result:
+                kind = "error" if expected=="no" else "signal"
+                receipts.add(f"bark-cn-2026-12-29-{kind}")

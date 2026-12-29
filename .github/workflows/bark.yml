@@ -1,17 +1,22 @@
 name: ETF Bark alerts
 on:
   schedule:
-    - cron: '30 8 * * 1-5'
-    - cron: '15 9 * * 1-5'
-    - cron: '0 0 * * 2-6'
-    - cron: '45 0 * * 2-6'
+    - cron: '30,45 8 * * 1-5'
+    - cron: '15,45 9 * * 1-5'
+    - cron: '15 10,11 * * 1-5'
+    - cron: '0,15,45 0 * * 2-6'
+    - cron: '15 1,2,3 * * 2-6'
+  workflow_run:
+    workflows: ['ETF closing prices']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
-        description: 'test = 样例推送 / us-test = 最新美股信号测试 / preview = 两地行情预览'
+        description: 'preview 仅预览，cn-retry / us-retry 按回执补查，test / us-test 发测试'
         type: choice
-        options: [test, us-test, preview]
-        default: test
+        options: [preview, cn-retry, us-retry, test, us-test]
+        default: preview
   push:
     branches: [main]
     paths: ['.github/workflows/bark.yml', 'scripts/bark_send.py', 'scripts/etf_alert.py', 'scripts/v31.py', 'tests/test_alerts.py']
@@ -21,17 +26,23 @@ permissions:
   actions: read
 
 concurrency:
-  group: etf-bark-delivery
+  group: ${{ (inputs.mode == 'preview' || inputs.mode == 'test' || inputs.mode == 'us-test' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[check-close]'))) && 'etf-bark-preview' || 'etf-bark-delivery' }}
   cancel-in-progress: false
 
 jobs:
   notify:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: false
       - name: Send one test and verify Bark receipt
         if: inputs.mode == 'test'
@@ -50,21 +61,17 @@ jobs:
         if: inputs.mode != 'test' && inputs.mode != 'us-test'
         run: python3 -m unittest discover -s tests -p test_alerts.py -v
       - name: Preview both markets without delivery
-        if: github.event_name == 'push' || inputs.mode == 'preview'
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[check-close]')) || inputs.mode == 'preview'
         run: python3 scripts/etf_alert.py preview
-      - name: Verify receipt access without sending a market signal
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd scripts
-          python3 -c 'import etf_alert as a; a.receipt_exists("bark-us-2026-12-28-signal"); print("Receipt access verified")'
       - name: Check trading day and previous receipts
-        if: github.event_name == 'schedule'
+        if: >-
+          github.event_name == 'schedule' || github.event_name == 'workflow_run' ||
+          inputs.mode == 'cn-retry' || inputs.mode == 'us-retry' ||
+          (github.event_name == 'push' && contains(github.event.head_commit.message, '[check-close]'))
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          MARKET: ${{ (github.event.schedule == '30 8 * * 1-5' || github.event.schedule == '15 9 * * 1-5') && 'cn' || 'us' }}
+          MARKET: ${{ inputs.mode == 'cn-retry' && 'cn' || inputs.mode == 'us-retry' && 'us' || 'auto' }}
         run: python3 scripts/etf_alert.py gate
       - name: Calculate verified signals
         if: steps.gate.outputs.day

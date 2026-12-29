@@ -332,12 +332,23 @@ def report(market, day):
     return (cn_report if market == "cn" else us_report)(day, prices)
 
 
+def delivery_market(now, requested="auto"):
+    # Use wall time at execution, even if a different cron tick was delayed.
+    local = now.astimezone(BJ).time()
+    current = "cn" if local >= time(16, 30) else "us" if local >= time(8) else None
+    if current and requested in ("auto", current):
+        return current
+    return None
+
+
 def gate(now, market, seen):
     day = scheduled_day(market, now)
     if not day:
+        print(f"Closed session: {market}, no delivery.")
         return {}
     prefix = f"bark-{market}-{day}-"
     if seen(prefix+"signal"):
+        print(f"Already accepted: {market} {day}. Skipping.")
         return {}
     return {"market":market, "day":day.isoformat(), "warned":"yes" if seen(prefix+"error") else "no"}
 
@@ -346,9 +357,26 @@ def receipt_exists(name):
     from os import environ
     api = "https://api.github.com/repos/" + environ["GITHUB_REPOSITORY"] + "/actions/artifacts?name=" + name
     req = Request(api, headers={"Authorization":"Bearer "+environ["GH_TOKEN"], "Accept":"application/vnd.github+json"})
-    with urlopen(req, timeout=20) as resp:
-        rows = json.load(resp)["artifacts"]
-    return any(r["name"] == name and not r["expired"] for r in rows)
+    for attempt in range(3):
+        try:
+            with urlopen(req, timeout=15) as resp:
+                result = json.load(resp)
+            rows = result["artifacts"]
+            check(isinstance(rows, list) and len(rows) == result["total_count"], "回执不完整")
+            return any(r["name"] == name and not r["expired"] for r in rows)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if attempt == 2:
+                raise RuntimeError("Receipt lookup unavailable. No push attempted.") from None
+            print("Retrying receipt lookup:", type(exc).__name__, flush=True)
+            timer.sleep(3 * (attempt+1))
+
+
+def check_delivery(now, requested, seen):
+    market = delivery_market(now, requested)
+    if not market:
+        print("Outside delivery window. Skipping.")
+        return {}
+    return gate(now, market, seen)
 
 
 def output(pairs):
@@ -395,13 +423,14 @@ if __name__ == "__main__":
     import os
     now = datetime.now(UTC)
     if sys.argv[1] == "gate":
-        output(gate(now, os.environ["MARKET"], receipt_exists))
+        output(check_delivery(now, os.environ["MARKET"], receipt_exists))
     elif sys.argv[1] == "preview":
         preview(now)
     elif sys.argv[1] == "report":
         market, day = sys.argv[2], date.fromisoformat(sys.argv[3])
-        check(scheduled_day(market, now) == day, "日期变化")
+        check(delivery_market(now, market) == market and scheduled_day(market, now) == day, "日期或时段变化")
         kind, payload = prepare(market,day)
+        check(delivery_market(datetime.now(UTC), market) == market, "推送时段已过")
         if "GITHUB_STEP_SUMMARY" in os.environ:
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
                 print(f"### {payload['title']} · {day}\n", file=summary)
