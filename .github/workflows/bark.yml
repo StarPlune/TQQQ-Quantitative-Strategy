@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'test sends one sample; preview checks both markets without pushing'
+        description: 'test = 样例推送 / us-test = 最新美股信号测试 / preview = 两地行情预览'
         type: choice
-        options: [test, preview]
+        options: [test, us-test, preview]
         default: test
   push:
     branches: [main]
-    paths: ['.github/workflows/bark.yml', 'scripts/bark_send.py', 'scripts/etf_alert.py', 'tests/test_alerts.py']
+    paths: ['.github/workflows/bark.yml', 'scripts/bark_send.py', 'scripts/etf_alert.py', 'scripts/v31.py', 'tests/test_alerts.py']
 
 permissions:
   contents: read
@@ -38,8 +38,16 @@ jobs:
         env:
           BARK_KEY: ${{ secrets.BARK_KEY }}
         run: python3 -I scripts/bark_send.py test
+      - name: Recheck the published US close
+        if: inputs.mode == 'us-test'
+        run: python3 scripts/v31.py --test-message
+      - name: Deliver one verified US test signal
+        if: inputs.mode == 'us-test'
+        env:
+          BARK_KEY: ${{ secrets.BARK_KEY }}
+        run: python3 -I scripts/bark_send.py alert.json
       - name: Test trading rules and delivery controls
-        if: inputs.mode != 'test'
+        if: inputs.mode != 'test' && inputs.mode != 'us-test'
         run: python3 -m unittest discover -s tests -p test_alerts.py -v
       - name: Preview both markets without delivery
         if: github.event_name == 'push' || inputs.mode == 'preview'

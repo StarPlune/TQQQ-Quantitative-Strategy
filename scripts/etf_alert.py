@@ -191,7 +191,7 @@ def cn_report(day, prices):
     return message("cn", k, before, after, details)
 
 
-def us_quotes(symbol, day):
+def us_quotes(symbol, day, with_bars=False):
     start = date(2026, 11, 9)
     def midnight(d):
         return int(datetime.combine(d, time(), UTC).timestamp())
@@ -216,6 +216,13 @@ def us_quotes(symbol, day):
             # Yahoo Close incorporates splits only. Convert seed EMA to the same basis.
             factor = math.prod(e["denominator"]/e["numerator"] for e in r.get("events", {}).get("splits", {}).values()
                                if iso(e["date"]) > US_START)
+            if with_bars:
+                bars = r["indicators"]["quote"][0]
+                div = {iso(e["date"]): float(e["amount"]) for e in r.get("events",{}).get("dividends",{}).values()}
+                opens = {iso(ts):(price(op),div.get(iso(ts),0.),vol)
+                         for ts,op,vol in zip(r["timestamp"],bars["open"],bars["volume"],strict=True)
+                         if US_START < iso(ts) <= dates[-1]}
+                return quotes, factor, opens
             return quotes, factor
         except Exception:
             if host == "query2":
@@ -249,12 +256,13 @@ def us_step(state, volatility, ema, age):
     return active, bullish, target, last, count if target == "CAUTION" else 0, ema
 
 
-def us_report(day, prices):
+def us_states(day, prices):
     q, fq = prices["QQQ"]
     t, ft = prices["TQQQ"]
     check(abs(q[US_START]/fq-631.80) < .01 and abs(t[US_START]/ft-44.06) < .01, "拆股或锚点待核实")
     ema = [v*ft for v in (46.0292704805184, 48.68723597544564, 52.76742556842806)]
     state = True, False, "HV", -100, 0, ema
+    rows = []
     dates = sorted(q)
     start = dates.index(US_START)
     check(start >= 20 and dates[-1] == day.isoformat() and dates == sorted(t) and len(dates)>start+1, "报价日期不符")
@@ -267,7 +275,18 @@ def us_report(day, prices):
         before = state[2]
         ema = [e+(t[k]-e)*2/(n+1) for e,n in zip(ema,(5,15,30))]
         state = us_step(state,vol,ema,i-start)
-    hv, trend, target, last, count, _ = state
+        hv, trend, target, last, count, _ = state
+        rows.append(dict(date=k,vol=vol,trend=trend,hv=hv,target=target,before=before,
+                         cautionDays=count,ema=ema,eventAge=i-start-last if last>=0 else None))
+    return rows
+
+
+def us_report(day, prices, rows=None):
+    rows = rows or us_states(day,prices)
+    row = rows[-1]
+    k,vol,hv,trend,target,before,count,ema = (row[n] for n in
+        ("date","vol","hv","trend","target","before","cautionDays","ema"))
+    q,t = prices["QQQ"][0],prices["TQQQ"][0]
     info = (f"QQQ {q[k]:.2f} · 波动率 {vol:.2%} · {'熔断中' if hv else '未熔断'}\n"
             f"TQQQ {t[k]:.2f} · 趋势{'进攻' if trend else '防御'}\n"
             f"EMA 5/15/30 {ema[0]:.2f}/{ema[1]:.2f}/{ema[2]:.2f}")
@@ -278,6 +297,7 @@ def us_report(day, prices):
     ancillary = []
     for sym in ("GLD","BIL","DBMF"):
         ancillary.append(f"{sym} {prices[sym][0][k]:.2f}" if sym in prices else sym+"待核实")
+    info += f"\n{day} 美东收盘 · 下个常规开盘生效"
     return message("us", k, TARGET[before], TARGET[target], info+"\n"+" ".join(ancillary))
 
 
@@ -290,6 +310,14 @@ def message(market,k,before,after,details):
 
 
 def report(market, day):
+    if market == "us":
+        snapshot = ROOT/"docs/data/us-v31.json"
+        if snapshot.exists():
+            data=json.loads(snapshot.read_bytes())
+            if data.get("quoteDate")==day.isoformat():
+                from v31 import verify
+                verify(data,day)
+                return data["alert"]
     codes = ("512890","159915","518880","511260") if market == "cn" else ("QQQ","TQQQ","GLD","BIL","DBMF")
     prices = {}
     with concurrent.futures.ThreadPoolExecutor(5) as pool:

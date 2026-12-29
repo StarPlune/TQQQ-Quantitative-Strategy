@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>个人量化交易工作台 · 美股轮动 / A股双择时</title>
 <link rel="stylesheet" href="./css/cn-dashboard.css">
+<link rel="stylesheet" href="./css/v31.css">
 <script src="./js/market-snapshot.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,16 +57,18 @@
       <span id="strategyContext">每日信号驾驶舱</span>
       <label for="strategySelect">策略</label>
       <select id="strategySelect">
-        <option value="us">美股 ETF 轮动</option>
+        <option value="us">美股 ETF 轮动 · V3.1</option>
+        <option value="legacy">美股 ETF 轮动 · 旧版对照</option>
         <option value="cn">A股双择时 · 红利低波＋创业板</option>
       </select>
     </section>
+    <section id="viewV31" aria-label="美股 V3.1"><p role="status">正在核对美股收盘行情…</p></section>
     <!-- US strategy presets -->
-    <section id="usStrategyBar" class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <section id="usStrategyBar" class="hidden bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div class="flex items-center gap-2">
           <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">当前激活策略</span>
-          <span id="activeStrategyBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">首选：去补漏洞 + 滞回 (30%/26%)</span>
+          <span id="activeStrategyBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">旧版 · 双阈值 (30%/26%)</span>
         </div>
         <div class="text-xs text-slate-500 font-mono-num">
           样本范围：<span id="dataRangeLabel" class="text-slate-800 font-medium">1999-03-10 至 2026-11-25</span>（<span id="dataDaysLabel">6,952</span> 交易日）
@@ -73,16 +76,16 @@
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         <button id="presetBtn1" type="button" class="preset-btn active text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 transition">
-          <div class="text-xs font-semibold">首选：去补漏洞 + 滞回 (30/26%)</div>
-          <div class="text-[11px] text-slate-500 mt-0.5">27.7年 27.2% · 2010+ 夏普 1.07</div>
+          <div class="text-xs font-semibold">旧版 · 双阈值 (30/26%)</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">高波短债 · 趋势防御持 QQQ</div>
         </button>
         <button id="presetBtn2" type="button" class="preset-btn text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 transition">
           <div class="text-xs font-semibold">备选：三档纯波动率 (&lt;20/30%)</div>
-          <div class="text-[11px] text-slate-500 mt-0.5">零均线 · 5年胜率 99.9%</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">按波动率在三档间切换</div>
         </button>
         <button id="presetBtn3" type="button" class="preset-btn text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 transition">
           <div class="text-xs font-semibold">基准：原加强版 (含补漏洞 30%)</div>
-          <div class="text-[11px] text-slate-500 mt-0.5">27.7年 25.2% · 换仓 372次</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">含额外止损 · 无解除缓冲</div>
         </button>
         <button id="presetBtn4" type="button" class="preset-btn text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 transition">
           <div class="text-xs font-semibold">原版策略 (无波动开关)</div>
@@ -94,7 +97,7 @@
     <section id="viewCn" class="hidden" aria-label="A股红利创业板国债策略工作台"></section>
 
     <!-- TAB 1: LIVE SIGNAL COCKPIT -->
-    <section id="viewCockpit" class="space-y-6">
+    <section id="viewCockpit" class="hidden space-y-6">
       <!-- Signal Banner -->
       <div id="signalBanner" class="rounded-xl border border-amber-300 bg-amber-50 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -395,7 +398,7 @@
       </div>
     </section>
 
-    <footer id="usFooter" class="text-xs text-slate-400 pt-2 pb-6 flex flex-wrap justify-between gap-2">
+    <footer id="usFooter" class="hidden text-xs text-slate-400 pt-2 pb-6 flex flex-wrap justify-between gap-2">
       <span>数据来源：Google Finance (QQQ 1999–2026 / TQQQ 2010–2026)、NYU Stern 3个月美债历史回报、BIL 历史总回报。1999–2010 TQQQ 按 3× QQQ 日涨跌合成。</span>
       <span>历史回测不构成投资建议</span>
     </footer>
@@ -998,7 +1001,7 @@ function syncControlsFromState() {
   document.getElementById("ctrlPatch").checked = STATE.usePatch;
 
   const badgeMap = {
-    1: "首选：去补漏洞 + 滞回 (30%/26%)",
+    1: "旧版 · 双阈值 (30%/26%)",
     2: "备选：三档纯波动率 (<20%/30%)",
     3: "基准：原加强版 (含补漏洞 30%)",
     4: "原版策略 (无波动开关)",
@@ -1014,7 +1017,7 @@ function refreshAll() {
   syncControlsFromState();
   lastResult = runEngine(STATE.simOverride);
   renderCockpit(lastResult);
-  if (STATE.tab === "lab" && STATE.market === "us") renderLab(lastResult);
+  if (STATE.tab === "lab" && STATE.market === "legacy") renderLab(lastResult);
   renderLogs(lastResult);
 }
 
@@ -1027,21 +1030,23 @@ const workspaceTabs = {
 function switchTab(tab, market = STATE.market, record = true) {
   STATE.tab = tab;
   STATE.market = market;
-  const isCn = market === "cn";
+  const isCn = market === "cn", isV31 = market === "us";
+  document.getElementById("viewV31").classList.toggle("hidden", !isV31);
   const [, activeButton, panel] = workspaceTabs[tab];
   document.getElementById("strategySelect").value = market;
   document.getElementById("strategyContext").textContent = document.getElementById(activeButton).textContent;
-  for (const id of ["usStrategyBar", "usFooter"]) document.getElementById(id).classList.toggle("hidden", isCn);
+  for (const id of ["usStrategyBar", "usFooter"]) document.getElementById(id).classList.toggle("hidden", isCn || isV31);
   document.getElementById("viewCn").classList.toggle("hidden", !isCn);
   for (const [key, [view, button]] of Object.entries(workspaceTabs)) {
     const active = key === tab;
-    document.getElementById(view).classList.toggle("hidden", !active || isCn);
+    document.getElementById(view).classList.toggle("hidden", !active || isCn || isV31);
     const control = document.getElementById(button);
     control.classList.toggle("active", active);
     control.classList.toggle("text-slate-600", !active);
     control.setAttribute("aria-pressed", String(active));
   }
-  if (isCn) document.dispatchEvent(new CustomEvent("cn-panel", { detail: panel }));
+  if (isV31) window.V31UI.show(tab);
+  else if (isCn) document.dispatchEvent(new CustomEvent("cn-panel", { detail: panel }));
   else if (tab === "lab" && lastResult) renderLab(lastResult);
   const hash = "#" + tab + "/" + market;
   if (record && location.hash !== hash) history.pushState(null, "", hash);
@@ -1050,7 +1055,7 @@ function switchTab(tab, market = STATE.market, record = true) {
 function restoreWorkspace() {
   const [tab, market] = location.hash.slice(1).split("/");
   if (tab === "cn") switchTab("cockpit", "cn", false);
-  else switchTab(Object.hasOwn(workspaceTabs, tab) ? tab : "cockpit", market === "cn" ? "cn" : "us", false);
+  else switchTab(Object.hasOwn(workspaceTabs, tab) ? tab : "cockpit", ["cn","legacy"].includes(market) ? market : "us", false);
 }
 window.addEventListener("hashchange", restoreWorkspace);
 document.getElementById("strategySelect").addEventListener("change", e => switchTab(STATE.tab, e.target.value));
@@ -1225,7 +1230,7 @@ async function loadLiveJson() {
       usSnapshotSource = snapshot.label + " · " + snapshot.date;
       initSimInputs();
       refreshAll();
-      if (STATE.market === "us") showToast("美股收盘行情截至（" + DATA.dates[DATA.dates.length - 1] + "）");
+      if (STATE.market === "legacy") showToast("美股收盘行情截至（" + DATA.dates[DATA.dates.length - 1] + "）");
     }
   } catch (e) {
     usSnapshotSource = "行情未同步 · 显示内置历史快照";
@@ -1240,6 +1245,8 @@ loadLiveJson();
 </script>
 <script src="./js/cn-strategy.js"></script>
 <script src="./js/cn-dashboard.js"></script>
+<script src="./js/v31.js"></script>
+<script src="./js/v31-ui.js"></script>
 <script>restoreWorkspace();</script>
 </body>
 </html>

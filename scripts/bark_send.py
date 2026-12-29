@@ -40,7 +40,7 @@ def deliver(payload):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{8,128}", key):
         raise SystemExit("BARK_KEY missing or invalid. Store the device key only.")
     fields = {k: payload[k] for k in ("title", "body", "level", "group")}
-    body = json.dumps(dict(fields, device_key=key, url=URL), ensure_ascii=False).encode()
+    body = json.dumps(dict(fields, device_key=key, url=URL+("#cockpit/cn" if fields["group"]=="ETF-cn" else "#cockpit/us")), ensure_ascii=False).encode()
     req = urllib.request.Request("https://api.day.app/push", data=body,
                                  headers={"Content-Type": "application/json",
                                           "User-Agent": "ETF-Bark-Notifier/1.0", "Accept": "application/json"})
